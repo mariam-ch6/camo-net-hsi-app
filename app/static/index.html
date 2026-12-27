@@ -1,0 +1,179 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Camouflage Net HSI</title>
+  <link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'><defs><linearGradient id='g' x1='0' y1='1' x2='1' y2='0'><stop offset='0' stop-color='%232f7d4f'/><stop offset='.5' stop-color='%23e0b13c'/><stop offset='1' stop-color='%23d63a2f'/></linearGradient></defs><rect width='32' height='32' rx='8' fill='url(%23g)'/></svg>">
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+<div class="spectrum-strip"></div>
+<div class="layout">
+
+  <!-- ============ Sidebar ============ -->
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="logo"></div>
+      <div>Camouflage<br>Net HSI</div>
+    </div>
+    <nav class="steps" id="steps">
+      <button data-target="panel-input"><span class="dot">1</span><span><b>Load scene</b><small id="step1"></small></span></button>
+      <button data-target="toolbar"><span class="dot">2</span><span><b>Hide test nets</b><small id="step2"></small></span></button>
+      <button data-target="panel-maps"><span class="dot">3</span><span><b>Unmix materials</b><small id="step3"></small></span></button>
+      <button data-target="panel-detect"><span class="dot">4</span><span><b>Find camouflage</b><small id="step4"></small></span></button>
+      <button data-target="panel-accuracy"><span class="dot">5</span><span><b>Check accuracy</b><small id="step5"></small></span></button>
+      <button data-target="export"><span class="dot">6</span><span><b>Export report</b><small id="step6"></small></span></button>
+    </nav>
+    <div class="scene-card" id="scene-card">Loading…</div>
+  </aside>
+
+  <!-- ============ Main ============ -->
+  <main>
+    <header class="topbar">
+      <div>
+        <h1>Find hidden netting in hyperspectral scenes</h1>
+        <p class="sub">Each pixel is split into material percentages, so a little netting under leaves still shows up.</p>
+      </div>
+      <div class="top-actions">
+        <span class="pill status" id="status">Starting…</span>
+        <span class="pill" id="model-pill">Model</span>
+        <button class="btn dark" id="export">Export report</button>
+      </div>
+    </header>
+
+    <!-- Toolbar: choose scene + hide nets -->
+    <section class="toolbar card" id="toolbar">
+      <div class="tool">
+        <label>Scene</label>
+        <div class="seg" id="base-seg">
+          <button data-base="training" title="The exact scene the model was trained on (Samson + 2 simulated nets)">Training scene</button>
+          <button data-base="clean" title="The original Samson scene from Kaggle, no nets">Clean Samson</button>
+          <button data-base="upload" id="upload-btn" title="Load your own .npy / .npz cube with 156 bands">Upload…</button>
+        </div>
+        <input type="file" id="upload-input" accept=".npy,.npz" hidden>
+      </div>
+      <div class="tool">
+        <label>Clicking the scene will</label>
+        <div class="seg" id="mode-seg">
+          <button data-mode="inspect">Inspect a pixel</button>
+          <button data-mode="hide">Hide a net there</button>
+        </div>
+      </div>
+      <div class="tool slim">
+        <label>Net size <output id="size-out"></output></label>
+        <input type="range" id="net-size" min="2" max="20" step="1">
+      </div>
+      <div class="tool slim">
+        <label>Net strength <output id="strength-out"></output></label>
+        <input type="range" id="net-strength" min="0.2" max="1" step="0.05">
+      </div>
+      <div class="tool">
+        <label>Random test nets on</label>
+        <div class="row-gap">
+          <select id="random-bg">
+            <option value="Tree">trees</option>
+            <option value="Soil">soil</option>
+            <option value="Water">water</option>
+            <option value="">anywhere</option>
+          </select>
+          <button class="btn" id="random-btn">Add 3</button>
+          <button class="btn ghost" id="clear-btn">Clear my nets</button>
+        </div>
+      </div>
+    </section>
+    <div class="callout" id="callout"></div>
+
+    <!-- Row 1 -->
+    <section class="grid row1">
+      <article class="card" id="panel-input">
+        <div class="card-head">
+          <div>
+            <h2>Input scene</h2>
+            <p class="hint" id="input-sub">Colour view of the cube</p>
+          </div>
+          <div class="seg small" id="view-seg">
+            <button data-view="natural" title="Red, green and blue bands, like a photo">Natural</button>
+            <button data-view="cir" title="Near-infrared shown as red: healthy leaves glow red, netting does not">Near-IR</button>
+          </div>
+        </div>
+        <div class="img-wrap" id="input-wrap">
+          <canvas id="input-canvas" class="pix"></canvas>
+          <div class="overlay" id="input-overlay"></div>
+        </div>
+        <p class="hint foot" id="input-foot">Click any pixel to inspect its spectrum</p>
+      </article>
+
+      <article class="card" id="panel-maps">
+        <h2>Material percentages per pixel</h2>
+        <p class="hint">Output of the model: each map shows how much of every pixel is one material</p>
+        <div class="maps" id="maps"></div>
+        <div class="bar-block">
+          <div class="bar-label" id="scene-bar-label"></div>
+          <div class="stack" id="scene-bar"></div>
+        </div>
+        <div class="bar-block sep">
+          <div class="bar-label" id="pixel-bar-label"></div>
+          <div class="stack" id="pixel-bar"></div>
+          <div class="bar-label faint" id="pixel-true-label"></div>
+        </div>
+      </article>
+
+      <article class="card" id="panel-spectra">
+        <h2>Spectral signatures</h2>
+        <p class="hint" id="spectra-sub">Real leaves jump sharply at the red edge, netting does not</p>
+        <div id="spectra-chart" class="chart"></div>
+        <div class="legend" id="spectra-legend"></div>
+      </article>
+    </section>
+
+    <!-- Row 2 -->
+    <section class="grid row2">
+      <article class="card" id="panel-detect">
+        <div class="card-head">
+          <div>
+            <h2>Camouflage detection</h2>
+            <p class="hint">Red marks pixels where part of the signal matches netting</p>
+          </div>
+          <label class="check"><input type="checkbox" id="show-truth"> Show where nets were hidden</label>
+        </div>
+        <div class="detect-body">
+          <div class="detect-left">
+            <div class="img-wrap" id="detect-wrap">
+              <canvas id="detect-canvas" class="pix"></canvas>
+              <div class="overlay" id="detect-overlay"></div>
+            </div>
+            <div class="thresh">
+              <label>Flag a pixel as netting when it is at least <output id="thresh-out"></output> net</label>
+              <input type="range" id="threshold" min="0.1" max="0.95" step="0.05">
+              <div class="gradient"></div>
+              <div class="gradient-labels"><span>Natural</span><span>Netting</span></div>
+            </div>
+          </div>
+          <div class="det-list" id="det-list"></div>
+        </div>
+      </article>
+
+      <article class="card" id="panel-training">
+        <h2>Training progress</h2>
+        <p class="hint" id="train-sub">Lower means the model's percentages match the known answer better</p>
+        <div id="train-chart" class="chart"></div>
+        <dl class="kv" id="model-kv"></dl>
+      </article>
+
+      <article class="card" id="panel-accuracy">
+        <h2 id="acc-title">Accuracy on Samson</h2>
+        <p class="hint" id="acc-sub">Compared with the known material percentages</p>
+        <div class="metric-tiles" id="metric-tiles"></div>
+        <table class="acc" id="acc-table"></table>
+        <p class="hint small-note" id="acc-note"></p>
+      </article>
+    </section>
+
+    <footer class="foot-note" id="foot-note"></footer>
+  </main>
+</div>
+<div class="tooltip" id="tooltip"></div>
+<script src="app.js"></script>
+</body>
+</html>
